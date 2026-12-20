@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Coroutine, Mapping
 from typing import Any, cast
 
 import voluptuous as vol
@@ -14,6 +14,7 @@ from homeassistant.const import (
     UnitOfElectricCurrent,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.schema_config_entry_flow import (
     SchemaCommonFlowHandler,
@@ -91,6 +92,9 @@ from .const import (
     SWITCH_DOMAINS,
 )
 from .engine import ConnectionState, Phase, connection_from_mode3
+
+# Every option that holds an entity ID.
+from .watch import STEPS as ENTITY_OPTIONS
 from .yaml_import import async_import, package_present
 
 
@@ -102,6 +106,58 @@ def _entity(domain: str | list[str]) -> selector.EntitySelector:
     the step validators catch a wrong choice instead.
     """
     return selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+
+
+def _controller_entities(hass: HomeAssistant) -> list[str]:
+    """The entities of every charge controller, this one included.
+
+    They show a controller's settings and its result. A controller that
+    reads one as a source reads its own result back: its Import price as the
+    price stays empty, so the price check never runs. One that writes to
+    one changes a setting instead of the charger.
+    """
+    registry = er.async_get(hass)
+    return [e.entity_id for e in registry.entities.values() if e.platform == DOMAIN]
+
+
+def _hide_controller_entities(
+    schema: vol.Schema,
+) -> Callable[[SchemaCommonFlowHandler], Coroutine[Any, Any, vol.Schema]]:
+    """The schema with the controllers' entities left out of its pickers.
+
+    A picker refuses what it leaves out, but only with "not allowed". A
+    controller entity that the setup already holds therefore stays in its
+    own picker: the step validator then refuses it and says why
+    (_refuse_controller_entities).
+    """
+
+    async def build(handler: SchemaCommonFlowHandler) -> vol.Schema:
+        own = _controller_entities(_hass(handler))
+        if not own:
+            return schema
+
+        def picker(key: Any, value: Any) -> Any:
+            if not isinstance(value, selector.EntitySelector):
+                return value
+            saved = handler.options.get(str(key))
+            exclude = [entity_id for entity_id in own if entity_id != saved]
+            return selector.EntitySelector(
+                {**value.config, "exclude_entities": exclude}
+            )
+
+        return vol.Schema(
+            {key: picker(key, value) for key, value in schema.schema.items()}
+        )
+
+    return build
+
+
+def _refuse_controller_entities(
+    handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
+) -> None:
+    own = set(_controller_entities(_hass(handler)))
+    if any(user_input.get(key) in own for key in ENTITY_OPTIONS):
+        raise SchemaFlowError("controller_entity")
 
 
 def _number(low: float, high: float, step: float, unit: str) -> selector.NumberSelector:
@@ -312,6 +368,7 @@ def _own_entry_id(handler: SchemaCommonFlowHandler) -> str | None:
 async def _validate_outputs(
     handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
 ) -> dict[str, Any]:
+    _refuse_controller_entities(handler, user_input)
     hass = _hass(handler)
     limit = hass.states.get(user_input[CONF_CURRENT_LIMIT])
     switch = user_input.get(CONF_CHARGING_SWITCH)
@@ -348,6 +405,7 @@ async def _validate_outputs(
 async def _validate_inputs(
     handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
 ) -> dict[str, Any]:
+    _refuse_controller_entities(handler, user_input)
     connection = user_input[CONF_CONNECTION]
     if connection.startswith("sensor."):
         state = _hass(handler).states.get(connection)
@@ -377,6 +435,7 @@ async def _validate_inputs(
 async def _validate_household(
     handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
 ) -> dict[str, Any]:
+    _refuse_controller_entities(handler, user_input)
     _check_power_units(
         handler,
         user_input[CONF_HOUSE_POWER],
@@ -499,6 +558,7 @@ async def _validate_phases(
 async def _validate_car(
     handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
 ) -> dict[str, Any]:
+    _refuse_controller_entities(handler, user_input)
     if user_input.get(CONF_CAR_SOC) and not user_input.get(CONF_BATTERY_CAPACITY):
         raise SchemaFlowError("capacity_required")
     _check_unit(handler, user_input.get(CONF_CAR_SOC), {PERCENTAGE}, "soc_unit_unknown")
@@ -512,6 +572,7 @@ async def _validate_car(
 async def _validate_price(
     handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
 ) -> dict[str, Any]:
+    _refuse_controller_entities(handler, user_input)
     attribute = user_input.get(CONF_PRICE_ATTRIBUTE)
     price = user_input.get(CONF_PRICE)
     if attribute and not price:
@@ -656,25 +717,35 @@ def _steps(outputs_step: str, *, options: bool) -> dict[str, SchemaFlowFormStep]
     after_tuning = "dashboard" if options else "device_classes"
     steps = {
         outputs_step: SchemaFlowFormStep(
-            OUTPUTS_SCHEMA, validate_user_input=_validate_outputs, next_step="phases"
+            _hide_controller_entities(OUTPUTS_SCHEMA),
+            validate_user_input=_validate_outputs,
+            next_step="phases",
         ),
         "phases": SchemaFlowFormStep(
             _phases_schema, validate_user_input=_validate_phases, next_step="inputs"
         ),
         "inputs": SchemaFlowFormStep(
-            INPUTS_SCHEMA, validate_user_input=_validate_inputs, next_step="limits"
+            _hide_controller_entities(INPUTS_SCHEMA),
+            validate_user_input=_validate_inputs,
+            next_step="limits",
         ),
         "limits": SchemaFlowFormStep(
             LIMITS_SCHEMA, validate_user_input=_validate_limits, next_step="household"
         ),
         "household": SchemaFlowFormStep(
-            HOUSEHOLD_SCHEMA, validate_user_input=_validate_household, next_step="car"
+            _hide_controller_entities(HOUSEHOLD_SCHEMA),
+            validate_user_input=_validate_household,
+            next_step="car",
         ),
         "car": SchemaFlowFormStep(
-            CAR_SCHEMA, validate_user_input=_validate_car, next_step="price"
+            _hide_controller_entities(CAR_SCHEMA),
+            validate_user_input=_validate_car,
+            next_step="price",
         ),
         "price": SchemaFlowFormStep(
-            PRICE_SCHEMA, validate_user_input=_validate_price, next_step="tuning"
+            _hide_controller_entities(PRICE_SCHEMA),
+            validate_user_input=_validate_price,
+            next_step="tuning",
         ),
         "tuning": SchemaFlowFormStep(TUNING_SCHEMA, next_step=after_tuning),
         # Warnings, not errors: the setup works, but the user should know.

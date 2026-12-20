@@ -183,6 +183,7 @@
       "current_step_too_fine": "Het getal van de stroomlimiet heeft een grovere stap dan de stroomstap die je koos. Kies 1 A, of een stroomlimiet met een stap van 0,1 A.",
       "charging_switch_in_use": "Een andere laadregelaar gebruikt deze laadschakelaar al.",
       "charging_switch_is_phase": "De laadschakelaar en de fase-instelling moeten verschillende entiteiten zijn.",
+      "controller_entity": "Een entiteit van een laadregelaar kan geen ingang of uitgang zijn. Kies de entiteit van de bron zelf: voor de prijs de sensor van je prijsintegratie, niet de Importprijs van de regelaar.",
       "min_below_current_limit_min": "De minimale stroom is lager dan het minimum van de stroomlimiet. Zet de minimale stroom op minstens dat minimum."
     }
   },
@@ -368,6 +369,7 @@
       "current_step_too_fine": "Het getal van de stroomlimiet heeft een grovere stap dan de stroomstap die je koos. Kies 1 A, of een stroomlimiet met een stap van 0,1 A.",
       "charging_switch_in_use": "Een andere laadregelaar gebruikt deze laadschakelaar al.",
       "charging_switch_is_phase": "De laadschakelaar en de fase-instelling moeten verschillende entiteiten zijn.",
+      "controller_entity": "Een entiteit van een laadregelaar kan geen ingang of uitgang zijn. Kies de entiteit van de bron zelf: voor de prijs de sensor van je prijsintegratie, niet de Importprijs van de regelaar.",
       "min_below_current_limit_min": "De minimale stroom is lager dan het minimum van de stroomlimiet. Zet de minimale stroom op minstens dat minimum."
     }
   },
