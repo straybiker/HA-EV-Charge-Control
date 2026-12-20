@@ -183,6 +183,7 @@
       "current_step_too_fine": "The current limit number has a coarser step than the current step you picked. Pick 1 A, or a current limit with a 0.1 A step.",
       "charging_switch_in_use": "Another charge controller already uses this charging switch.",
       "charging_switch_is_phase": "The charging switch and the phase setting must be different entities.",
+      "controller_entity": "An entity of a charge controller cannot be an input or an output. Pick the entity of the source itself: for the price, the sensor of your price integration, not the controller's Import price.",
       "min_below_current_limit_min": "The min current is lower than the minimum of the current limit. Set the min current to at least that minimum."
     }
   },
@@ -368,6 +369,7 @@
       "current_step_too_fine": "The current limit number has a coarser step than the current step you picked. Pick 1 A, or a current limit with a 0.1 A step.",
       "charging_switch_in_use": "Another charge controller already uses this charging switch.",
       "charging_switch_is_phase": "The charging switch and the phase setting must be different entities.",
+      "controller_entity": "An entity of a charge controller cannot be an input or an output. Pick the entity of the source itself: for the price, the sensor of your price integration, not the controller's Import price.",
       "min_below_current_limit_min": "The min current is lower than the minimum of the current limit. Set the min current to at least that minimum."
     }
   },

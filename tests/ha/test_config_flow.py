@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ev_charge_control.const import DOMAIN
@@ -14,6 +15,7 @@ from .conftest import (
     CAR_SOC,
     CHARGER_ENERGY,
     CHARGER_POWER,
+    CONTROL,
     CURRENT_LIMIT,
     HOUSE_POWER,
     HOUSEHOLD_STEP,
@@ -26,8 +28,14 @@ from .conftest import (
     OUTPUTS_STEP,
     PHASE_SELECT,
     PHASES_STEP,
+    TARGET_CURRENT,
     TUNING_STEP,
+    make_entry,
+    setup,
 )
+
+# The device "Test charger" has this sensor when its setup has a price entity.
+IMPORT_PRICE = "sensor.test_charger_import_price"
 
 
 async def _start(hass: HomeAssistant):
@@ -144,6 +152,55 @@ async def test_price_attribute_must_exist(hass: HomeAssistant, sources) -> None:
         ok["flow_id"], {"price_entity": "sensor.test_price", "price_attribute": "nope"}
     )
     assert result["errors"]["base"] == "price_attribute_missing"
+
+
+def _picker(result, key: str):
+    return next(v for k, v in result["data_schema"].schema.items() if k == key)
+
+
+async def test_controller_entities_are_not_offered(
+    hass: HomeAssistant, sources
+) -> None:
+    """They show a controller's settings and result; they are not a source."""
+    hass.states.async_set("sensor.test_price", "0.2")
+    await setup(hass, make_entry(hass, price_entity="sensor.test_price"))
+    assert hass.states.get(IMPORT_PRICE) is not None
+    result = await _to_step(hass, "outputs")
+    left_out = _picker(result, "charging_switch_entity").config["exclude_entities"]
+    assert {CONTROL, IMPORT_PRICE, TARGET_CURRENT} <= set(left_out)
+    # A second controller would switch the first one's Control charger.
+    with pytest.raises(InvalidData):
+        await hass.config_entries.flow.async_configure(
+            result["flow_id"], OUTPUTS_STEP | {"charging_switch_entity": CONTROL}
+        )
+
+
+async def test_a_saved_own_import_price_is_refused_with_the_reason(
+    hass: HomeAssistant, sources
+) -> None:
+    """A setup that already reads its own Import price as the price.
+
+    The sensor shows the price the controller read, so as its own source it
+    never gets a value and the price check never runs.
+    """
+    entry = make_entry(hass, price_entity=IMPORT_PRICE)
+    await setup(hass, entry)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    steps = (OUTPUTS_STEP, PHASES_STEP, INPUTS_STEP, LIMITS_STEP, HOUSEHOLD_STEP, {})
+    for data in steps:
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], data
+        )
+    assert result["step_id"] == "price"
+    # Only the saved entity stays in its picker, so the step can say why.
+    left_out = _picker(result, "price_entity").config["exclude_entities"]
+    assert IMPORT_PRICE not in left_out
+    assert TARGET_CURRENT in left_out
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"price_entity": IMPORT_PRICE}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"]["base"] == "controller_entity"
 
 
 async def test_options_flow_edits_and_clears(
